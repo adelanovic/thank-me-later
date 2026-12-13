@@ -77,6 +77,8 @@ public final class MainActivity extends Activity {
   private String importText = "";
   private ScrollView scroll;
   private int renderedTab = -1;
+  /** The day the screen was drawn for: "Today", the header date and balances depend on it. */
+  private LocalDate renderedDay;
   /** Activity rows that stand for a whole split transaction, keyed by identity. */
   private final Set<Entry> mergedRows = Collections.newSetFromMap(new IdentityHashMap<>());
   private final Map<String, Integer> splitSizes = new HashMap<>();
@@ -138,11 +140,10 @@ public final class MainActivity extends Activity {
     Snapshots.daily(this, db);
     try {
       int posted = db.postDueRecurring(LocalDate.now().toString());
+      if (posted > 0 || !LocalDate.now().equals(renderedDay)) render();
       if (posted > 0) {
-        render();
-        // A toast would show over the lock screen, so only announce it once unlocked.
-        if (!AppLock.showing(this))
-          notice(
+        // Held until unlocked when the lock screen is up (see notice).
+        notice(
             posted == 1
                 ? "Entered 1 recurring transaction."
                 : "Entered " + posted + " recurring transactions.");
@@ -665,7 +666,7 @@ public final class MainActivity extends Activity {
   }
 
   private void error(Exception ex) {
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Couldn’t complete that")
         .setMessage(
             ex.getMessage() == null ? "Please check your input and try again." : ex.getMessage())
@@ -682,7 +683,8 @@ public final class MainActivity extends Activity {
   }
 
   private void notice(String value) {
-    Toast.makeText(this, value, Toast.LENGTH_LONG).show();
+    // A toast shows over the lock screen, so AppLock holds it until the app is unlocked.
+    AppLock.notice(this, value);
   }
 
   // ───────────────────────── Shell ─────────────────────────
@@ -693,6 +695,7 @@ public final class MainActivity extends Activity {
   };
 
   private void render() {
+    renderedDay = LocalDate.now();
     LinearLayout root = column();
     root.setBackgroundColor(BG);
 
@@ -2484,12 +2487,12 @@ public final class MainActivity extends Activity {
     String[] labels = new String[all.size()];
     for (int i = 0; i < labels.length; i++) labels[i] = all.get(i).label;
     boolean[] restored = {true};
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Restore a snapshot")
         .setItems(
             labels,
             (d, which) ->
-                new AlertDialog.Builder(this)
+                new Ui.Alert(this)
                     .setTitle("Go back to " + labels[which] + "?")
                     .setMessage(
                         "Everything changes back to how it was then. Your current data is saved"
@@ -2595,7 +2598,8 @@ public final class MainActivity extends Activity {
           } catch (RuntimeException ignored) {
             current = LocalDate.now();
           }
-          new DatePickerDialog(
+          AppLock.guard(
+                  new DatePickerDialog(
                   this,
                   (picker, y, m, d) -> {
                     String picked = LocalDate.of(y, m + 1, d).toString();
@@ -2604,7 +2608,7 @@ public final class MainActivity extends Activity {
                   },
                   current.getYear(),
                   current.getMonthValue() - 1,
-                  current.getDayOfMonth())
+                  current.getDayOfMonth()))
               .show();
         });
     return e;
@@ -2644,7 +2648,7 @@ public final class MainActivity extends Activity {
     form.setPadding(dp(24), dp(4), dp(24), dp(12));
     scroll.addView(form);
     AlertDialog.Builder builder =
-        new AlertDialog.Builder(this)
+        new Ui.Alert(this)
             .setTitle(title)
             .setView(scroll)
             .setNegativeButton("Cancel", null)
@@ -2737,7 +2741,7 @@ public final class MainActivity extends Activity {
             || db.accountKind(account).equals("debt")
             || db.balance(account, LocalDate.now().toString()) < 0;
     if (owes && db.envelope(account).isEmpty()) options.add("Add payoff envelope");
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle(account)
         .setItems(
             options.toArray(new String[0]),
@@ -2812,7 +2816,7 @@ public final class MainActivity extends Activity {
           else if (moved < 0)
             notice("Moved the " + money(-moved) + " opening balance into " + name + ".");
           else
-            new AlertDialog.Builder(this)
+            new Ui.Alert(this)
                 .setTitle(name + " is ready")
                 .setMessage(
                     account
@@ -2858,7 +2862,7 @@ public final class MainActivity extends Activity {
             notice("Matches once uncleared transactions are included. They are now cleared.");
           } else {
             long difference = Math.subtractExact(actual, cleared);
-            new AlertDialog.Builder(this)
+            new Ui.Alert(this)
                 .setTitle("Balances differ by " + money(difference))
                 .setMessage(
                     "Look for missing or duplicate transactions first. If you can’t find the"
@@ -2947,7 +2951,7 @@ public final class MainActivity extends Activity {
                 render();
               };
           if (subtype.equals("credit_card") && !kind.equals("budget"))
-            new AlertDialog.Builder(this)
+            new Ui.Alert(this)
                 .setTitle("Keep this card out of the budget?")
                 .setMessage(
                     "As tracking, purchases on "
@@ -2994,7 +2998,7 @@ public final class MainActivity extends Activity {
             "View transactions",
             "Rename category",
             "Change group"));
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle(category + " · " + money(available) + " available")
         .setItems(
             options.toArray(new String[0]),
@@ -3108,6 +3112,7 @@ public final class MainActivity extends Activity {
           String renamed = name.getText().toString().trim();
           db.rename("categories", category, renamed);
           if (categoryFilter.equals(category)) categoryFilter = renamed;
+          if (reportCategory.equals(category)) reportCategory = renamed;
           render();
         });
   }
@@ -3334,6 +3339,25 @@ public final class MainActivity extends Activity {
    * and household items. {@code replaceId} is an ordinary transaction being turned into a split.
    */
   private void splitEditor(List<Entry> seed, String replaceId) {
+    boolean hasOut = false, hasIn = false;
+    for (Entry s : seed) {
+      hasOut |= s.amount < 0;
+      hasIn |= s.amount > 0;
+    }
+    if (hasOut && hasIn) {
+      // The editor gives every line one direction, so saving would turn refund lines into
+      // spending (or the reverse) and change the total. Such splits come from a backup or master
+      // CSV; leave them exactly as they are.
+      new Ui.Alert(this)
+          .setTitle("This split can’t be edited here")
+          .setMessage(
+              "It has both money in and money out lines, like a purchase and a refund on one"
+                  + " receipt. Editing it here would change its total, so it stays as it is. You"
+                  + " can still mark it cleared or delete it.")
+          .setPositiveButton("OK", null)
+          .show();
+      return;
+    }
     Entry first = seed.get(0);
     List<String> accounts = db.names("accounts");
     List<String> categories = new ArrayList<>();
@@ -3431,9 +3455,18 @@ public final class MainActivity extends Activity {
             // One line left: keep it as an ordinary transaction.
             Entry only = parts.get(0);
             only.split = "";
-            if (!first.split.isEmpty()) db.delete(first);
             if (replaceId != null) only.id = replaceId;
-            db.save(only, replaceId != null);
+            // Delete the old split and save its replacement together: a rejected save (say, a
+            // blank payee) must leave the original split in place.
+            android.database.sqlite.SQLiteDatabase sql = db.getWritableDatabase();
+            sql.beginTransaction();
+            try {
+              if (!first.split.isEmpty()) db.delete(first);
+              db.save(only, replaceId != null);
+              sql.setTransactionSuccessful();
+            } finally {
+              sql.endTransaction();
+            }
           } else db.saveSplit(replaceId, parts);
           render();
         });
@@ -3484,7 +3517,7 @@ public final class MainActivity extends Activity {
     form.setPadding(dp(16), dp(4), dp(16), dp(8));
     sv.addView(form);
     shown[0] =
-        new AlertDialog.Builder(this)
+        new Ui.Alert(this)
             .setTitle("Recurring")
             .setView(sv)
             .setNegativeButton("Close", null)
@@ -3494,7 +3527,7 @@ public final class MainActivity extends Activity {
 
   private void recurringActions(Recurring r) {
     String[] options = {"Edit", "Skip " + dayLabel(r.next().toString()), "Delete"};
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle(r.payee)
         .setItems(
             options,
@@ -3508,7 +3541,7 @@ public final class MainActivity extends Activity {
                       notice("Skipped. Next: " + dayLabel(r.next().toString()) + ".");
                     });
               else
-                new AlertDialog.Builder(this)
+                new Ui.Alert(this)
                     .setTitle("Stop repeating " + r.payee + "?")
                     .setMessage("Transactions already entered are kept.")
                     .setNegativeButton("Cancel", null)
@@ -3532,6 +3565,9 @@ public final class MainActivity extends Activity {
       return;
     }
     Recurring r = existing == null ? new Recurring() : existing;
+    // The schedule as saved, so a save that fails part way can be tried again from it.
+    String savedStart = r.start, savedEvery = r.every;
+    int savedPosted = r.posted, savedBase = r.base;
     LinearLayout form = column();
     AutoCompleteTextView payee = new AutoCompleteTextView(this);
     field(form, "Payee / description", r.payee, false, payee);
@@ -3567,6 +3603,10 @@ public final class MainActivity extends Activity {
         form,
         "Save",
         () -> {
+          r.start = savedStart;
+          r.every = savedEvery;
+          r.posted = savedPosted;
+          r.base = savedBase;
           String chosen = Finance.date(next.getText().toString(), "uuuu-MM-dd");
           String newEvery = Recurring.EVERY.get(every.getSelectedItemPosition());
           // Changing the date or the interval restarts the schedule from the chosen date; what was
@@ -3590,7 +3630,7 @@ public final class MainActivity extends Activity {
   private void entryActions(Entry e) {
     if (!e.split.isEmpty()) {
       String[] choices = {"Edit split", "Toggle cleared", "Delete split"};
-      new AlertDialog.Builder(this)
+      new Ui.Alert(this)
           .setTitle(e.payee)
           .setItems(
               choices,
@@ -3611,7 +3651,7 @@ public final class MainActivity extends Activity {
                         render();
                       });
                 else
-                  new AlertDialog.Builder(this)
+                  new Ui.Alert(this)
                       .setTitle("Delete every part of this split?")
                       .setMessage("This cannot be undone.")
                       .setNegativeButton("Cancel", null)
@@ -3632,7 +3672,7 @@ public final class MainActivity extends Activity {
         e.transfer.isEmpty()
             ? new String[] {"Edit", "Toggle cleared", "Delete"}
             : new String[] {"Edit transfer", "Toggle cleared", "Delete transfer pair"};
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle(e.payee)
         .setItems(
             options,
@@ -3647,7 +3687,7 @@ public final class MainActivity extends Activity {
                       render();
                     });
               else
-                new AlertDialog.Builder(this)
+                new Ui.Alert(this)
                     .setTitle(
                         "Delete "
                             + (e.transfer.isEmpty()
@@ -3822,7 +3862,7 @@ public final class MainActivity extends Activity {
       } else if (request == RESTORE) {
         String json = read(uri);
         new org.json.JSONObject(json);
-        new AlertDialog.Builder(this)
+        new Ui.Alert(this)
             .setTitle("Replace your entire budget?")
             .setMessage(
                 "This replaces all accounts, transactions, and allocations with the backup. Save a"
@@ -3998,7 +4038,7 @@ public final class MainActivity extends Activity {
       export(EXPORT);
       return;
     }
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Update the saved master CSV?")
         .setMessage(
             "Replace that file with a fresh copy of all transactions. Turn on automatic updates"
@@ -4040,7 +4080,7 @@ public final class MainActivity extends Activity {
       notice("Every transaction in this file is already in your budget.");
       return;
     }
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Import master CSV?")
         .setMessage(
             fresh.size()
@@ -4358,7 +4398,7 @@ public final class MainActivity extends Activity {
       form.setPadding(dp(24), dp(4), dp(24), dp(12));
       errorScroll.addView(form);
       AlertDialog.Builder b =
-          new AlertDialog.Builder(this).setTitle("Some rows can’t be imported").setView(errorScroll);
+          new Ui.Alert(this).setTitle("Some rows can’t be imported").setView(errorScroll);
       if (mapping != null)
         b.setNegativeButton("Back to mapping", (d, w) -> attempt(() -> mapImport(mapping)));
       else b.setNegativeButton("Close", null);

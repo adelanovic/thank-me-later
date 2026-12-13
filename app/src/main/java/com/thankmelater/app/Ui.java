@@ -26,6 +26,21 @@ final class Ui {
 
   private Ui() {}
 
+  /**
+   * Builds alert dialogs that follow the app lock and release screenshot blocking (see {@link
+   * AppLock#guard}). Use it for every alert dialog instead of {@code AlertDialog.Builder}.
+   */
+  static final class Alert extends android.app.AlertDialog.Builder {
+    Alert(Context c) {
+      super(c);
+    }
+
+    @Override
+    public android.app.AlertDialog create() {
+      return AppLock.guard(super.create());
+    }
+  }
+
   static int dp(Context c, float n) {
     return Math.round(n * c.getResources().getDisplayMetrics().density);
   }

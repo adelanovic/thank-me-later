@@ -944,6 +944,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
   }
 
   public void allocate(String month, String category, long amount) {
+    // Months are compared as text, so only four-digit years sort correctly.
+    if (!month.matches("\\d{4}-\\d{2}")) throw new IllegalArgumentException("Invalid month.");
     YearMonth.parse(month);
     ContentValues v = new ContentValues();
     v.put("month", month);
@@ -1256,8 +1258,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
           rule.amount = integer(r, "amount");
           rule.every = r.getString("every");
           rule.start = r.getString("start");
-          rule.posted = (int) integer(r, "posted");
-          rule.base = r.has("base") ? (int) integer(r, "base") : 0;
+          rule.posted = count(r, "posted");
+          rule.base = r.has("base") ? count(r, "base") : 0;
           saveRecurring(rule);
         }
       // Older backups can hold rules whose numbering an edit restarted; see onUpgrade.
@@ -1316,6 +1318,13 @@ public final class BudgetDb extends SQLiteOpenHelper {
     if (!(value instanceof Integer) && !(value instanceof Long))
       throw new IllegalArgumentException("Backup amounts must be integer cents.");
     return ((Number) value).longValue();
+  }
+
+  private static int count(JSONObject object, String key) throws JSONException {
+    long value = integer(object, key);
+    if (value < 0 || value > Integer.MAX_VALUE)
+      throw new IllegalArgumentException("Backup has an invalid repeat count.");
+    return (int) value;
   }
 
   /** Every split has at least two parts on one account and date. */

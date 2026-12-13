@@ -417,23 +417,28 @@ public final class YnabImport {
                   + ". Import without monthly assignments to preserve it.");
       }
       db.importEntries(p.entries, true);
-      Map<String, String> envelopes = new HashMap<>();
-      for (String card : p.cards) envelopes.put(card, db.addEnvelope(card));
+      // Create every ordinary category before the card envelopes. A category with assignments but
+      // no transactions may share a card's name; existing first, it makes the envelope take a
+      // distinct name instead of the envelope claiming the category and its assignments.
       Map<String, String> existing = new HashMap<>();
       for (String name : db.names("categories")) existing.put(name.toLowerCase(Locale.ROOT), name);
       for (Allocation a : p.allocations) {
-        if (a.card != null) {
-          db.allocate(a.month, envelopes.get(a.card), a.amount);
-          continue;
-        }
+        if (a.card != null) continue;
         String clean = BudgetDb.cleanName(a.category);
-        String category = existing.get(clean.toLowerCase(Locale.ROOT));
-        if (category == null) {
+        if (!existing.containsKey(clean.toLowerCase(Locale.ROOT))) {
           db.addName("categories", clean);
-          existing.put(clean.toLowerCase(Locale.ROOT), category = clean);
+          existing.put(clean.toLowerCase(Locale.ROOT), clean);
         }
-        db.allocate(a.month, category, a.amount);
       }
+      Map<String, String> envelopes = new HashMap<>();
+      for (String card : p.cards) envelopes.put(card, db.addEnvelope(card));
+      for (Allocation a : p.allocations)
+        db.allocate(
+            a.month,
+            a.card != null
+                ? envelopes.get(a.card)
+                : existing.get(BudgetDb.cleanName(a.category).toLowerCase(Locale.ROOT)),
+            a.amount);
       // Group the imported categories, leaving any the user already grouped alone.
       Map<String, String> grouped = db.categoryGroups();
       for (Map.Entry<String, String> g : p.categoryGroups.entrySet())

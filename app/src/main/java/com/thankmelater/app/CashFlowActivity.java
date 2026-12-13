@@ -87,7 +87,7 @@ public final class CashFlowActivity extends Activity {
   private void chooseSavings() {
     List<String> accounts = db.names("accounts");
     if (accounts.isEmpty()) {
-      new AlertDialog.Builder(this)
+      new Ui.Alert(this)
           .setMessage("Add an account first.")
           .setPositiveButton("OK", null)
           .show();
@@ -101,7 +101,7 @@ public final class CashFlowActivity extends Activity {
       labels[i] = a + "  (" + kindLabel(db.accountKind(a)) + ")";
       checked[i] = current.contains(a);
     }
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Savings accounts")
         .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
         .setPositiveButton(

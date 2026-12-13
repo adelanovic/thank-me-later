@@ -2,12 +2,22 @@ package com.thankmelater.app;
 
 import android.app.Activity;
 import android.app.Application;
+import android.app.Dialog;
 import android.app.KeyguardManager;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.WindowManager;
+import android.widget.Toast;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Optional app lock. When it is on, the app asks for a fingerprint, face or the phone's screen
@@ -20,6 +30,13 @@ final class AppLock implements Application.ActivityLifecycleCallbacks {
   private int started;
   private long backgroundSince;
   private boolean locked = true;
+  /** Messages that came in while locked, shown on the first screen opened after unlocking. */
+  private final List<String> held = new ArrayList<>();
+  /**
+   * Open dialogs and the screen each belongs to. A dialog is a window of its own, so hiding the
+   * screen's content and the screen's FLAG_SECURE don't cover it.
+   */
+  private static final Map<Dialog, WeakReference<Activity>> dialogs = new WeakHashMap<>();
 
   private AppLock() {}
 
@@ -63,6 +80,42 @@ final class AppLock implements Application.ActivityLifecycleCallbacks {
     return instance != null && instance.locked && enabled(c) && available(c);
   }
 
+  /** Release builds block screenshots, screen recording and recents previews of the app. */
+  static boolean secureBuild(Context c) {
+    return (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0;
+  }
+
+  /**
+   * Covers a dialog like the screen it opens over: blocked from screenshots in release builds, and
+   * hidden (without losing what was typed) while the lock screen is needed. Every dialog the app
+   * shows goes through here; {@link Ui.Alert} does it for alert dialogs.
+   */
+  static <D extends Dialog> D guard(D d) {
+    Activity a = activity(d.getContext());
+    if (a == null) return d;
+    if (secureBuild(a)) d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    synchronized (dialogs) {
+      dialogs.put(d, new WeakReference<>(a));
+    }
+    // Shown while locked, such as a save that failed in the background: wait for the unlock.
+    if (showing(a)) d.getWindow().getDecorView().setVisibility(View.INVISIBLE);
+    return d;
+  }
+
+  private static Activity activity(Context c) {
+    while (c instanceof ContextWrapper) {
+      if (c instanceof Activity) return (Activity) c;
+      c = ((ContextWrapper) c).getBaseContext();
+    }
+    return null;
+  }
+
+  /** A short message, held until the app is unlocked: a toast shows over the lock screen. */
+  static void notice(Context c, String value) {
+    if (showing(c)) instance.held.add(value);
+    else Toast.makeText(c, value, Toast.LENGTH_LONG).show();
+  }
+
   @Override
   public void onActivityStarted(Activity a) {
     if (started == 0
@@ -81,16 +134,31 @@ final class AppLock implements Application.ActivityLifecycleCallbacks {
       a.startActivity(
           new Intent(a, LockActivity.class)
               .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
-    } else hide(a, false);
+    } else {
+      hide(a, false);
+      if (!held.isEmpty()) {
+        String message = String.join("\n", held);
+        held.clear();
+        Toast.makeText(a, message, Toast.LENGTH_LONG).show();
+      }
+    }
   }
 
   /**
    * Hides the screen's content area. (Android makes the window itself visible again after every
-   * resume, so the window can't be used for this.)
+   * resume, so the window can't be used for this.) Its dialogs are hidden whole: an invisible
+   * dialog window takes no touches, and stays open with its input for after the unlock.
    */
   private static void hide(Activity a, boolean hidden) {
     View content = a.findViewById(android.R.id.content);
     if (content != null) content.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+    List<Dialog> open = new ArrayList<>();
+    synchronized (dialogs) {
+      for (Map.Entry<Dialog, WeakReference<Activity>> e : dialogs.entrySet())
+        if (e.getValue().get() == a) open.add(e.getKey());
+    }
+    for (Dialog d : open)
+      d.getWindow().getDecorView().setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
   }
 
   @Override
@@ -109,5 +177,9 @@ final class AppLock implements Application.ActivityLifecycleCallbacks {
   public void onActivitySaveInstanceState(Activity a, Bundle b) {}
 
   @Override
-  public void onActivityDestroyed(Activity a) {}
+  public void onActivityDestroyed(Activity a) {
+    synchronized (dialogs) {
+      dialogs.values().removeIf(ref -> ref.get() == null || ref.get() == a);
+    }
+  }
 }

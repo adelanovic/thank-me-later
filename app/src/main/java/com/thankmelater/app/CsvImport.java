@@ -157,7 +157,9 @@ public final class CsvImport {
         if (i == 0) p.firstRowId = e.id;
         p.entries.add(e);
       } catch (RuntimeException ex) {
-        if (i > 0) p.errors.add("Row " + (i + 1) + ": " + ex.getMessage());
+        // A first row that looked like a transaction is one, so report it like any other.
+        if (i > 0 || p.headerLooksLikeData)
+          p.errors.add("Row " + (i + 1) + ": " + ex.getMessage());
       }
     return p;
   }

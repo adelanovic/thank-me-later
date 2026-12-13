@@ -46,15 +46,21 @@ public final class Finance {
   }
 
   public static String date(String raw, String pattern) {
+    String parsed;
     try {
-      return LocalDate.parse(
-              raw.trim(),
-              DateTimeFormatter.ofPattern(pattern, Locale.US)
-                  .withResolverStyle(ResolverStyle.STRICT))
-          .toString();
+      parsed =
+          LocalDate.parse(
+                  raw.trim(),
+                  DateTimeFormatter.ofPattern(pattern, Locale.US)
+                      .withResolverStyle(ResolverStyle.STRICT))
+              .toString();
     } catch (RuntimeException ex) {
-      throw new IllegalArgumentException("Invalid date: " + raw + " (expected " + pattern + ")");
+      parsed = "";
     }
+    // Dates are compared as text everywhere, so only four-digit years sort correctly.
+    if (!parsed.matches("\\d{4}-\\d{2}-\\d{2}"))
+      throw new IllegalArgumentException("Invalid date: " + raw + " (expected " + pattern + ")");
+    return parsed;
   }
 
   public static char delimiter(String text) {

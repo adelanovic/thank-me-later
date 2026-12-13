@@ -84,5 +84,12 @@ public final class Recurring {
     if (amount == 0) throw new IllegalArgumentException("Enter an amount.");
     Finance.cents(Finance.decimal(amount), false);
     if (posted < 0 || base < 0) throw new IllegalArgumentException("Invalid repeat count.");
+    try {
+      // Both must exist, or listing, backing up and entering recurring transactions would fail.
+      Math.addExact(base, posted);
+      Finance.date(next().toString(), "uuuu-MM-dd");
+    } catch (RuntimeException ex) {
+      throw new IllegalArgumentException("Invalid repeat count.");
+    }
   }
 }

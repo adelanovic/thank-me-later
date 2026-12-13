@@ -452,8 +452,8 @@ public final class YnabImportActivity extends Activity {
                               () -> {
                                 busy = false;
                                 if (!isDestroyed() && !isFinishing()) {
-                                  Toast.makeText(this, "YNAB import saved", Toast.LENGTH_LONG)
-                                      .show();
+                                  // Held until unlocked if the app locked during the save.
+                                  AppLock.notice(this, "YNAB import saved");
                                   finish();
                                 }
                               });
@@ -479,7 +479,7 @@ public final class YnabImportActivity extends Activity {
   }
 
   private void error(Exception ex) {
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Import needs attention")
         .setMessage(ex.getMessage())
         .setPositiveButton("OK", null)

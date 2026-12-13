@@ -36,7 +36,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 **[Download the latest version](https://github.com/adelanovic/thank-me-later/releases/latest)**: open that page on your Android phone, tap the `.apk` file under Assets, and allow installing from your browser if Android asks. Android 8.0 or newer. Updates install over the previous version and keep your data. Every version is listed on the [Releases page](https://github.com/adelanovic/thank-me-later/releases). To publish a new version, raise `versionCode` and `versionName` in `app/build.gradle`, commit, then run `scripts/release.ps1` (it needs the GitHub CLI signed in with `gh auth login`).
 
-The locally built, signed APK is `dist/thank-me-later-<version>.apk`, for example `dist/thank-me-later-0.15.1.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. It has automated JVM and Android-framework tests and emulator checks, and is in daily use on a personal phone.
+The locally built, signed APK is `dist/thank-me-later-<version>.apk`, for example `dist/thank-me-later-1.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. It has automated JVM and Android-framework tests and emulator checks, and is in daily use on a personal phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 

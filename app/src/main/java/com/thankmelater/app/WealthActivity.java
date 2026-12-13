@@ -414,7 +414,7 @@ public final class WealthActivity extends Activity {
     body.setPadding(dp(20), dp(8), dp(20), dp(20));
     scroll.addView(body);
     AlertDialog d =
-        new AlertDialog.Builder(this)
+        new Ui.Alert(this)
             .setTitle(title)
             .setView(scroll)
             .setNegativeButton("Cancel", null)
@@ -520,7 +520,7 @@ public final class WealthActivity extends Activity {
     ScrollView scroll = new ScrollView(this);
     scroll.addView(body);
     AlertDialog dialog =
-        new AlertDialog.Builder(this)
+        new Ui.Alert(this)
             .setTitle(item.name)
             .setView(scroll)
             .setNegativeButton("Close", null)
@@ -552,7 +552,7 @@ public final class WealthActivity extends Activity {
             "Delete holding & history",
             false,
             () ->
-                new AlertDialog.Builder(this)
+                new Ui.Alert(this)
                     .setTitle("Delete " + item.name + "?")
                     .setMessage(
                         "This deletes all its valuations and changes historical net-worth totals."
@@ -584,14 +584,14 @@ public final class WealthActivity extends Activity {
     try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
       if (out == null) throw new java.io.IOException("Could not open the export file.");
       out.write(store.csv().getBytes(StandardCharsets.UTF_8));
-      Toast.makeText(this, "Valuation history exported", Toast.LENGTH_LONG).show();
+      AppLock.notice(this, "Valuation history exported");
     } catch (Exception ex) {
       error(ex);
     }
   }
 
   private void error(Exception ex) {
-    new AlertDialog.Builder(this)
+    new Ui.Alert(this)
         .setTitle("Check your entry")
         .setMessage(ex.getMessage())
         .setPositiveButton("OK", null)
